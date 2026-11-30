@@ -177,9 +177,7 @@ final class PipText {
             return new Classified("NOT_FOUND", req, "O índice tem o projeto " + name + ", mas não oferece nenhum arquivo dele: a versão " + asked
                     + " não está disponível.");
         }
-        List<String> shown = new java.util.ArrayList<>(offered);
-        String list = shown.size() > 10 ? String.join(", ", shown.subList(shown.size() - 10, shown.size())) + " e outras" : String.join(", ", shown);
-        return new Classified("NOT_FOUND", req, "O índice não tem a versão " + asked + " de " + name + ". Versões oferecidas: " + list + ".");
+        return new Classified("NOT_FOUND", req, "O índice não tem a versão " + asked + " de " + name + ". " + offeredText(offered));
     }
 
     /** O projeto de uma pagina "simple" ({@code .../simple/<projeto>/}), normalizado; nulo se o endereco nao tem esse formato. */
@@ -260,6 +258,75 @@ final class PipText {
             release = release.substring(0, release.length() - 2);
         }
         return release + m.group(2).replaceAll("[-_.]", "");
+    }
+
+    /**
+     * As versoes que o indice oferece, so para informacao (a versao declarada nao e trocada): as {@value #OFFERED_SHOWN} mais
+     * recentes pela ordem das versoes (PEP 440, {@link #compareVersions}), nao pela ordem em que o pip as listou nem pela
+     * alfabetica.
+     */
+    static String offeredText(java.util.Collection<String> offered) {
+        List<String> sorted = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(offered));
+        sorted.sort((a, b) -> compareVersions(b, a));
+        boolean more = sorted.size() > OFFERED_SHOWN;
+        List<String> shown = more ? sorted.subList(0, OFFERED_SHOWN) : sorted;
+        return (more ? "Versões mais recentes no índice" : "Versões no índice") + ", só para informação (a versão declarada não é trocada): "
+                + String.join(", ", shown) + (more ? " e outras mais antigas" : "") + ".";
+    }
+
+    static final int OFFERED_SHOWN = 10;
+    private static final Pattern SUFFIX = Pattern.compile("^(?:(a|b|rc)([0-9]*))?(?:post([0-9]*))?(?:dev([0-9]*))?$");
+
+    /**
+     * Ordem das versoes (PEP 440, sem epocas nem versoes locais): o lancamento numero a numero ({@code 2.10} depois de
+     * {@code 2.9}); no mesmo lancamento, dev &lt; a &lt; b &lt; rc &lt; final &lt; post. Um sufixo que nao segue a PEP 440 fica
+     * antes de todos os do mesmo lancamento.
+     */
+    static int compareVersions(String a, String b) {
+        String ca = canonicalVersion(a);
+        String cb = canonicalVersion(b);
+        Matcher ma = RELEASE.matcher(ca);
+        Matcher mb = RELEASE.matcher(cb);
+        if (!ma.matches() || !mb.matches()) {
+            return ma.matches() == mb.matches() ? ca.compareTo(cb) : ma.matches() ? 1 : -1;
+        }
+        String[] ra = ma.group(1).split("\\.");
+        String[] rb = mb.group(1).split("\\.");
+        for (int i = 0; i < Math.max(ra.length, rb.length); i++) {
+            int c = new java.math.BigInteger(i < ra.length ? ra[i] : "0").compareTo(new java.math.BigInteger(i < rb.length ? rb[i] : "0"));
+            if (c != 0) {
+                return c;
+            }
+        }
+        long[] ka = suffixKey(ma.group(2));
+        long[] kb = suffixKey(mb.group(2));
+        for (int i = 0; i < ka.length; i++) {
+            int c = Long.compare(ka[i], kb[i]);
+            if (c != 0) {
+                return c;
+            }
+        }
+        return 0;
+    }
+
+    /** {fase da pre (dev isolada -2, a 0, b 1, rc 2, final 3; fora da PEP -3), numero dela, post (-1 = nenhuma), dev (MAX = nenhuma)}. */
+    private static long[] suffixKey(String suffix) {
+        Matcher m = SUFFIX.matcher(suffix);
+        if (!m.matches()) {
+            return new long[] {-3, 0, -1, Long.MAX_VALUE};
+        }
+        long pre = m.group(1) == null ? 3 : switch (m.group(1)) {
+            case "a" -> 0;
+            case "b" -> 1;
+            default -> 2;
+        };
+        long preN = m.group(2) == null || m.group(2).isEmpty() ? 0 : Long.parseLong(m.group(2));
+        long post = m.group(3) == null ? -1 : m.group(3).isEmpty() ? 0 : Long.parseLong(m.group(3));
+        long dev = m.group(4) == null ? Long.MAX_VALUE : m.group(4).isEmpty() ? 0 : Long.parseLong(m.group(4));
+        if (m.group(1) == null && m.group(3) == null && m.group(4) != null) {
+            pre = -2;
+        }
+        return new long[] {pre, preN, post, dev};
     }
 
     /** Classifica a falha de uma INSTALACAO do lock ({@code --no-deps --require-hashes}). */

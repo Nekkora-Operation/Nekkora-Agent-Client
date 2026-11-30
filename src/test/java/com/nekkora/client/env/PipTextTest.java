@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -51,7 +52,8 @@ class PipTextTest {
 
         PipText.Classified versao = real("nk-outra.txt");
         assertEquals("NOT_FOUND", versao.phase());
-        assertEquals("O índice não tem a versão 1.0.0 de nk-outra. Versões oferecidas: 2.0.0, 2.1.0.", versao.detail());
+        assertEquals("O índice não tem a versão 1.0.0 de nk-outra. Versões no índice, só para informação (a versão declarada não é trocada): "
+                + "2.1.0, 2.0.0.", versao.detail());
 
         PipText.Classified vazio = real("nk-vazio.txt");
         assertEquals("NOT_FOUND", vazio.phase());
@@ -72,6 +74,18 @@ class PipTextTest {
     }
 
     @Test
+    void aOrdemDasVersoesSegueAPep440ENaoAAlfabetica() {
+        List<String> v = new java.util.ArrayList<>(List.of("2.9.0", "2.10.0", "2.10.0rc1", "2.10.0.post1", "2.10.0.dev3", "2.10.0a2", "2.10.0b1", "1.0",
+                "10.0", "2.10.0.post1.dev1"));
+        v.sort(PipText::compareVersions);
+        assertEquals(List.of("1.0", "2.9.0", "2.10.0.dev3", "2.10.0a2", "2.10.0b1", "2.10.0rc1", "2.10.0", "2.10.0.post1.dev1", "2.10.0.post1", "10.0"), v);
+        assertEquals(0, PipText.compareVersions("1.0", "1.0.0"));
+        String doze = PipText.offeredText(List.of("1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10", "1.11"));
+        assertEquals("Versões mais recentes no índice, só para informação (a versão declarada não é trocada): 1.11, 1.10, 1.9, 1.8, 1.7, 1.6, 1.5, "
+                + "1.4, 1.3, 1.2 e outras mais antigas.", doze);
+    }
+
+    @Test
     void comOPypiDeVerdadeAsMesmasRegrasValem() throws Exception {
         // pypi.org (JSON simple API), 30/11/2026, pip 25.0.1 no Python 3.12 do Windows x64
         PipText.Classified projeto = real("pypi-projeto.txt");
@@ -80,8 +94,11 @@ class PipTextTest {
 
         PipText.Classified versao = real("pypi-versao.txt");
         assertEquals("NOT_FOUND", versao.phase());
-        assertTrue(versao.detail().startsWith("O índice não tem a versão 99.0.0 de requests. Versões oferecidas: "), versao.detail());
-        assertTrue(versao.detail().endsWith(" e outras."), "a lista e limitada: " + versao.detail());
+        // as MAIS RECENTES pela ordem das versoes (2.34.0.dev1 antes de 2.34.0), nao as primeiras que o pip listou (1.x, so sdist)
+        assertEquals("O índice não tem a versão 99.0.0 de requests. Versões mais recentes no índice, só para informação (a versão declarada não é "
+                + "trocada): 2.34.2, 2.34.1, 2.34.0, 2.34.0.dev1, 2.33.1, " + versao.detail().split("2\\.33\\.1, ")[1], versao.detail());
+        assertTrue(versao.detail().endsWith(" e outras mais antigas."), "a lista e limitada: " + versao.detail());
+        assertFalse(versao.detail().contains(" 1.0.0"), versao.detail());
         assertTrue(versao.detail().length() < 400, versao.detail());
 
         // uvloop 0.21.0 nao tem wheel para Windows: so linux/mac e o sdist. A saida traz "ResolutionImpossible" no rastro, que
