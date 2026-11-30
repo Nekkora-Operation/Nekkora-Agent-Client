@@ -215,7 +215,7 @@ public final class Packager {
         for (String d : dependencies) {
             String[] nv = d.split("==", 2);
             String extras = nv[0].contains("[") ? nv[0].substring(nv[0].indexOf('[')) : "";
-            deps.add(ExecutionPackage.normalized(nv[0].replaceAll("\\[.*", "")) + extras.toLowerCase(java.util.Locale.ROOT) + "==" + nv[1]);
+            deps.add(ExecutionPackage.legacyNormalized(nv[0].replaceAll("\\[.*", "")) + extras.toLowerCase(java.util.Locale.ROOT) + "==" + nv[1]);
         }
         deps.stream().sorted().forEach(d -> b.append("dependency\t").append(d).append('\n'));
         new TreeMap<>(files).forEach((k, v) -> b.append("file\t").append(k).append('\t').append(v).append('\n'));
