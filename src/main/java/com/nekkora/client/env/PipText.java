@@ -6,6 +6,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,25 +42,224 @@ final class PipText {
     private PipText() {
     }
 
-    /** O que a falha foi: a fase do contrato e o item (pode ser nulo). */
-    record Classified(String phase, String requirement) {
+    /**
+     * O que a falha foi: a fase do contrato, o item (pode ser nulo) e, quando o pip deu evidencia, a frase que explica a causa
+     * ({@code detail}, pode ser nula). A frase sai deste computador no resumo; nunca traz texto livre do pip.
+     */
+    record Classified(String phase, String requirement, String detail) {
+        Classified(String phase, String requirement) {
+            this(phase, requirement, null);
+        }
     }
 
-    /** Classifica a falha de uma RESOLUCAO (pip com {@code --dry-run --report}). A ordem importa: rede vem antes de "nao achou". */
+    /**
+     * Classifica a falha de uma RESOLUCAO (pip com {@code -vv --dry-run --report}). AMBIENTE-PYTHON-002: "No matching distribution"
+     * nao e mais lido sozinho. Com a pagina do projeto que falhou buscada (ou recusada com 404), a evidencia do {@code -vv} decide
+     * ({@link #evidence}): projeto inexistente, versao inexistente ou sem arquivo para esta maquina. Sem essa evidencia, rede e
+     * conflito decidem como antes, e o "nao achou" sem evidencia fica OTHER, dito como causa nao determinada.
+     */
     static Classified resolution(Path output, String tail) {
         String all = scan(output, tail);
+        Matcher m = NO_MATCH.matcher(all);
+        String req = m.find() ? clean(m.group(1)) : null;
+        if (req != null) {
+            Classified c = evidence(all, req);
+            if (c != null) {
+                return c;
+            }
+        }
         if (NETWORK.matcher(all).find()) {
             return new Classified("INDEX_UNREACHABLE", null);
         }
         if (CONFLICT.matcher(all).find()) {
             return new Classified("RESOLUTION_CONFLICT", null);
         }
-        Matcher m = NO_MATCH.matcher(all);
-        if (m.find()) {
-            String req = clean(m.group(1));
-            return new Classified(NOT_FOUND.matcher(all).find() ? "NOT_FOUND" : "NO_COMPATIBLE_WHEEL", req);
+        if (req != null) {
+            return new Classified("OTHER", req, "Não foi possível determinar por que " + req
+                    + " não pôde ser resolvida: o pip não mostrou se faltava o projeto, a versão ou um arquivo compatível.");
         }
         return new Classified("OTHER", null);
+    }
+
+    // as linhas do pip -vv que servem de evidencia (conferidas com o pip 25.0.1 contra um indice local)
+    private static final Pattern FETCHED = Pattern.compile("(?m)^\\s*Fetched page (\\S+) as ");
+    private static final Pattern PAGE_404 = Pattern.compile("Could not fetch URL (\\S+?):? 404 ");
+    private static final Pattern FOUND_LINK = Pattern.compile("(?m)^\\s*Found link (\\S+) ");
+    private static final Pattern SKIPPED = Pattern.compile("(?m)^\\s*(?:Skipping link: |Link requires a different Python)(.*)$");
+    private static final Pattern URL = Pattern.compile("(?:https?|file)://[^\\s)]+");
+    private static final Pattern FILE = Pattern.compile("(?i)^(.+?)\\.(whl|tar\\.gz|zip|tar\\.bz2|tgz)$");
+    private static final Pattern SDIST = Pattern.compile("^(.+)-([0-9][^-]*)$");
+    private static final Pattern RELEASE = Pattern.compile("^([0-9]+(?:\\.[0-9]+)*)(.*)$");
+
+    /** Um arquivo citado pelo pip: projeto e versao lidos do NOME do arquivo (wheel ou sdist). */
+    private record Dist(String project, String version) {
+    }
+
+    /**
+     * A evidencia do {@code -vv} sobre o item {@code req} ({@code nome==versao}) que o pip nao achou. Nulo quando a pagina do
+     * projeto nao aparece buscada nem recusada (sem evidencia: quem chama decide pela rede ou pela incerteza).
+     * <ul>
+     * <li>a pagina do projeto deu 404: NOT_FOUND, o projeto nao existe no indice;</li>
+     * <li>a pagina veio e nenhum arquivo e da versao pedida: NOT_FOUND, a versao nao existe (com as versoes oferecidas);</li>
+     * <li>ha arquivos da versao, todos recusados (tags do wheel, so codigo-fonte, outro Python): NO_COMPATIBLE_WHEEL;</li>
+     * <li>ha um arquivo da versao aceito e mesmo assim falhou: nulo (o motivo e outro).</li>
+     * </ul>
+     */
+    static Classified evidence(String all, String req) {
+        String[] nv = req.replaceAll("\\[.*?]", "").split("==", 2);
+        if (nv.length != 2 || nv[0].isBlank() || nv[1].isBlank()) {
+            return null;
+        }
+        String name = nv[0].strip();
+        String asked = nv[1].strip();
+        String project = normalizeName(name);
+        String version = canonicalVersion(asked);
+        Matcher nf = PAGE_404.matcher(all);
+        while (nf.find()) {
+            if (project.equals(pageProject(nf.group(1)))) {
+                return new Classified("NOT_FOUND", req, "O índice não tem o projeto " + name + ".");
+            }
+        }
+        boolean fetched = false;
+        Matcher f = FETCHED.matcher(all);
+        while (!fetched && f.find()) {
+            fetched = project.equals(pageProject(f.group(1)));
+        }
+        if (!fetched) {
+            return null;
+        }
+        java.util.Set<String> offered = new java.util.LinkedHashSet<>();
+        java.util.Set<String> accepted = new java.util.HashSet<>();
+        java.util.Set<String> reasons = new java.util.LinkedHashSet<>();
+        Matcher fl = FOUND_LINK.matcher(all);
+        while (fl.find()) {
+            Dist d = dist(fl.group(1));
+            if (d != null && d.project().equals(project)) {
+                offered.add(d.version());
+                accepted.add(canonicalVersion(d.version()));
+            }
+        }
+        Matcher sk = SKIPPED.matcher(all);
+        while (sk.find()) {
+            String line = sk.group(1);
+            Matcher u = URL.matcher(line);
+            Dist d = null;
+            while (d == null && u.find()) {
+                d = dist(u.group());
+            }
+            if (d == null || !d.project().equals(project)) {
+                continue;
+            }
+            offered.add(d.version());
+            if (canonicalVersion(d.version()).equals(version)) {
+                if (line.contains("wheel's tags")) {
+                    reasons.add("os wheels existentes são para outro Python ou outro sistema");
+                } else if (line.contains("No sources permitted") || line.contains("No binaries permitted")) {
+                    reasons.add("só existe o código-fonte (sdist), e o preparo aceita apenas wheels já compilados");
+                } else if (sk.group().contains("requires a different Python") || line.contains("Requires-Python")) {
+                    reasons.add("os arquivos exigem outra versão do Python");
+                } else {
+                    reasons.add("os arquivos existentes foram recusados pelo pip");
+                }
+            }
+        }
+        if (accepted.contains(version)) {
+            return null;
+        }
+        if (!reasons.isEmpty()) {
+            return new Classified("NO_COMPATIBLE_WHEEL", req,
+                    "O índice tem " + name + " " + asked + ", mas nenhum arquivo serve para este computador: " + String.join("; ", reasons) + ".");
+        }
+        if (offered.stream().anyMatch(v -> canonicalVersion(v).equals(version))) {
+            return null;
+        }
+        if (offered.isEmpty()) {
+            return new Classified("NOT_FOUND", req, "O índice tem o projeto " + name + ", mas não oferece nenhum arquivo dele: a versão " + asked
+                    + " não está disponível.");
+        }
+        List<String> shown = new java.util.ArrayList<>(offered);
+        String list = shown.size() > 10 ? String.join(", ", shown.subList(shown.size() - 10, shown.size())) + " e outras" : String.join(", ", shown);
+        return new Classified("NOT_FOUND", req, "O índice não tem a versão " + asked + " de " + name + ". Versões oferecidas: " + list + ".");
+    }
+
+    /** O projeto de uma pagina "simple" ({@code .../simple/<projeto>/}), normalizado; nulo se o endereco nao tem esse formato. */
+    private static String pageProject(String url) {
+        String u = url.replaceAll("[#?].*$", "");
+        while (u.endsWith("/")) {
+            u = u.substring(0, u.length() - 1);
+        }
+        int at = u.lastIndexOf('/');
+        return at < 0 ? null : normalizeName(u.substring(at + 1));
+    }
+
+    /** Projeto e versao do nome de um arquivo de distribuicao citado num endereco; nulo se nao for um arquivo. */
+    private static Dist dist(String url) {
+        String u = url.replaceAll("[#?].*$", "");
+        String file = u.substring(u.lastIndexOf('/') + 1);
+        file = percentDecoded(file);
+        if (file == null) {
+            return null;
+        }
+        Matcher fm = FILE.matcher(file);
+        if (!fm.matches()) {
+            return null;
+        }
+        String base = fm.group(1);
+        if (fm.group(2).equalsIgnoreCase("whl")) {
+            String[] p = base.split("-");
+            return p.length >= 5 ? new Dist(normalizeName(p[0]), p[1]) : null;
+        }
+        Matcher v = SDIST.matcher(base);
+        return v.matches() ? new Dist(normalizeName(v.group(1)), v.group(2)) : null;
+    }
+
+    /** O nome do arquivo com os {@code %XX} do endereco desfeitos (ex.: {@code %2B} = {@code +}); nulo se mal formado. Sem rede. */
+    private static String percentDecoded(String s) {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '%') {
+                if (i + 2 >= s.length()) {
+                    return null;
+                }
+                int h = Character.digit(s.charAt(i + 1), 16);
+                int l = Character.digit(s.charAt(i + 2), 16);
+                if (h < 0 || l < 0) {
+                    return null;
+                }
+                b.write(h * 16 + l);
+                i += 2;
+            } else {
+                byte[] u = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+                b.write(u, 0, u.length);
+            }
+        }
+        return b.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Nome de distribuicao normalizado (PEP 503). */
+    static String normalizeName(String name) {
+        return name.strip().toLowerCase(java.util.Locale.ROOT).replaceAll("[-_.]+", "-");
+    }
+
+    /**
+     * Forma aproximada da PEP 440 so para comparar versoes: sem caixa, sem o "v" inicial, zeros finais do lancamento tirados
+     * ({@code 1.0} = {@code 1.0.0} = {@code 1}) e separadores do sufixo ignorados ({@code 2.0-post1} = {@code 2.0.post1}).
+     */
+    static String canonicalVersion(String v) {
+        String s = v.strip().toLowerCase(java.util.Locale.ROOT);
+        if (s.startsWith("v")) {
+            s = s.substring(1);
+        }
+        Matcher m = RELEASE.matcher(s);
+        if (!m.matches()) {
+            return s;
+        }
+        String release = m.group(1);
+        while (release.endsWith(".0")) {
+            release = release.substring(0, release.length() - 2);
+        }
+        return release + m.group(2).replaceAll("[-_.]", "");
     }
 
     /** Classifica a falha de uma INSTALACAO do lock ({@code --no-deps --require-hashes}). */
@@ -103,7 +303,8 @@ final class PipText {
                 // so as linhas que podem decidir: avisos, erros e as de busca de pagina
                 if (line.contains("ERROR") || line.contains("WARNING") || line.contains("Could not") || line.contains("Error") || line.contains("Errno")
                         || line.contains("No matching") || line.contains("THESE PACKAGES") || line.contains(" from ") || line.contains("Expected")
-                        || line.contains("space")) {
+                        || line.contains("space") || line.contains("Fetched page") || line.contains("Found link") || line.contains("Skipping link")
+                        || line.contains("Link requires")) {
                     b.append(line).append('\n');
                 }
             }

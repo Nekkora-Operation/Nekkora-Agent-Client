@@ -42,7 +42,9 @@ import com.nekkora.client.run.SafeTree;
  * </ul>
  *
  * <p>Todo processo e lancado por {@link EnvCommand}: lista de argumentos, {@code -I}, ambiente reduzido, grupo de processos proprio.
- * O {@code pip} roda sempre com {@code --isolated} (sem configuracao pessoal, sem variaveis {@code PIP_*}) e {@code --no-input}.
+ * O {@code pip} roda sempre com {@code --isolated} (sem configuracao pessoal, sem variaveis {@code PIP_*}), {@code --no-input}, o
+ * indice explicito e {@code PIP_CONFIG_FILE} no dispositivo nulo (nenhum {@code pip.ini}: nem o global, nem o do prefixo; ver
+ * {@link EnvCommand#environment}).
  * Proxy: este aplicativo nao tem configuracao de proxy; o {@code pip} vai direto ao indice. Nada aqui fala com a Platform.
  */
 public final class ManagedEnvironments {
@@ -222,12 +224,14 @@ public final class ManagedEnvironments {
                     case "NO_COMPATIBLE_WHEEL", "RESOLUTION_CONFLICT", "NOT_FOUND" -> "INCOMPATIBLE";
                     default -> "NOT_RESOLVED";
                 };
-                String why = switch (c.phase()) {
+                // AMBIENTE-PYTHON-002: a frase com a causa vem da evidencia do pip quando ha (projeto ou versao inexistente, sem
+                // arquivo compativel, causa nao determinada); sem ela, o texto geral da fase
+                String why = c.detail() != null ? c.detail() : switch (c.phase()) {
                     case "NO_COMPATIBLE_WHEEL" -> "Não há wheel compatível com este Python e este sistema para " + c.requirement() + ".";
                     case "NOT_FOUND" -> "O índice não tem " + c.requirement() + ".";
                     case "RESOLUTION_CONFLICT" -> "As dependências pedidas estão em conflito entre si.";
                     case "INDEX_UNREACHABLE" -> "O índice de pacotes não pôde ser alcançado deste computador.";
-                    default -> "A resolução falhou.";
+                    default -> "A resolução falhou, e a causa não pôde ser determinada pelo que o pip mostrou.";
                 };
                 return new Resolution(outcome, pythonVersion, pipVersion, List.of(), new Failure(c.requirement(), c.phase(), PipText.summary(why, r.output())));
             }
@@ -387,7 +391,8 @@ public final class ManagedEnvironments {
                         case "HASH_MISMATCH" -> "O arquivo baixado não tem o SHA-256 do lock aceito.";
                         case "NO_SPACE" -> "Falta espaço em disco neste computador.";
                         case "DOWNLOAD" -> "Não foi possível baixar os pacotes do índice.";
-                        case "NO_COMPATIBLE_WHEEL" -> "O índice não oferece o wheel do lock para este computador.";
+                        case "NO_COMPATIBLE_WHEEL" -> "O índice não ofereceu o arquivo do lock aceito para este computador (pode ter sido retirado do "
+                                + "índice); a causa exata não pôde ser determinada.";
                         default -> "A instalação das dependências falhou.";
                     };
                     return p.failed("DEPENDENCY_INSTALL_FAILED", c.requirement(), c.phase(), PipText.summary(why, r.output()));
