@@ -17,7 +17,8 @@ import com.nekkora.client.run.PythonRuntime;
 /**
  * Um processo auxiliar do ambiente gerenciado: o interpretador com caminho absoluto, argumentos em LISTA (nunca um shell, nunca
  * uma linha de comando montada), sempre com {@code -I} (modo isolado: sem a pasta atual, sem o site do usuario, sem as variaveis
- * {@code PYTHON*}), so com as variaveis de {@link PythonRuntime#ENV_KEEP} (nenhuma {@code PIP_*}, nenhum proxy do sistema), num
+ * {@code PYTHON*}), so com as variaveis de {@link PythonRuntime#ENV_KEEP} (nenhuma {@code PIP_*} vinda do sistema, nenhum proxy do
+ * sistema; a unica {@code PIP_*} e a {@code PIP_CONFIG_FILE} do aplicativo, que desliga os arquivos de configuracao do pip), num
  * grupo de processos proprio do Windows ({@link ProcessContainer}). A saida (padrao e de erro, juntas) vai para um arquivo da
  * pasta de trabalho: a espera com prazo nao depende de alguem ler o fluxo.
  */
@@ -56,12 +57,7 @@ final class EnvCommand {
         cmd.addAll(args);
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true).redirectOutput(out.toFile())
                 .redirectInput(ProcessBuilder.Redirect.PIPE);
-        PythonRuntime.minimalEnvironment(pb.environment());
-        // por garantia (a lista fechada ja nao as deixa passar): nada de configuracao do pip nem de proxy vindo do sistema
-        pb.environment().keySet().removeIf(k -> {
-            String u = k.toUpperCase(Locale.ROOT);
-            return u.startsWith("PIP_") || u.endsWith("_PROXY") || u.equals("PYTHONPATH") || u.equals("PYTHONHOME");
-        });
+        environment(pb.environment());
         ProcessContainer group = ProcessContainer.create();
         Process p = null;
         boolean timedOut = false;
@@ -108,6 +104,27 @@ final class EnvCommand {
                 }
             }
         }
+    }
+
+    /** O valor de {@code PIP_CONFIG_FILE} que faz o pip nao ler NENHUM arquivo de configuracao: o dispositivo nulo do sistema. */
+    static final String NO_PIP_CONFIG = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows") ? "nul" : "/dev/null";
+
+    /**
+     * O ambiente de um processo auxiliar: o reduzido de {@link PythonRuntime#minimalEnvironment}, sem nenhuma {@code PIP_*}, proxy,
+     * {@code PYTHONPATH} ou {@code PYTHONHOME} e com {@code PIP_CONFIG_FILE} apontando para o dispositivo nulo.
+     *
+     * <p>AMBIENTE-PYTHON-002: o {@code --isolated} do pip ignora as variaveis {@code PIP_*} e a configuracao do USUARIO, mas ainda le
+     * a configuracao GLOBAL ({@code C:\ProgramData\pip\pip.ini}) e a do prefixo do Python ({@code <prefixo>\pip.ini}); um
+     * {@code extra-index-url} ou {@code find-links} ali traria uma fonte nao autorizada. Com {@code PIP_CONFIG_FILE} igual ao
+     * dispositivo nulo o pip pula TODOS os arquivos de configuracao (a variavel e lida direto do ambiente, mesmo em modo isolado).
+     */
+    static void environment(java.util.Map<String, String> env) {
+        PythonRuntime.minimalEnvironment(env);
+        env.keySet().removeIf(k -> {
+            String u = k.toUpperCase(Locale.ROOT);
+            return u.startsWith("PIP_") || u.endsWith("_PROXY") || u.equals("PYTHONPATH") || u.equals("PYTHONHOME");
+        });
+        env.put("PIP_CONFIG_FILE", NO_PIP_CONFIG);
     }
 
     /** A marca de um processo auxiliar em andamento: PID e instante de inicio, na pasta de trabalho dele. */

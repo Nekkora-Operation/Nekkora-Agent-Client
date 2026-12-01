@@ -452,7 +452,10 @@ class ArchitectureTest {
             achados.addAll(matches(f, c, Pattern.compile("com\\.nekkora\\.client\\.(remote|auth|signin|ui|nav)\\b"), "o ambiente gerenciado nao conhece o canal nem a tela"));
             if (f.endsWith("EnvCommand.java")) {
                 assertTrue(c.contains("cmd.add(\"-I\");") && c.indexOf("cmd.add(\"-I\");") < c.indexOf("cmd.addAll(args);"), "-I e sempre o primeiro argumento");
-                assertTrue(c.contains("PythonRuntime.minimalEnvironment(pb.environment())"), "o ambiente do processo e o reduzido");
+                assertTrue(c.contains("environment(pb.environment());") && c.contains("PythonRuntime.minimalEnvironment(env)"),
+                        "o ambiente do processo e o reduzido");
+                // AMBIENTE-PYTHON-002: sem nenhum arquivo de configuracao do pip (global, do prefixo ou do usuario)
+                assertTrue(c.contains("env.put(\"PIP_CONFIG_FILE\", NO_PIP_CONFIG);"), "o pip nao le arquivo de configuracao");
                 assertTrue(c.contains("ProcessContainer.create()") && c.contains("group.add(p)"), "o processo entra num grupo proprio");
             }
         }
