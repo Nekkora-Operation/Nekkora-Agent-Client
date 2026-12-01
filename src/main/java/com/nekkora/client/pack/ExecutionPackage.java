@@ -184,8 +184,19 @@ public record ExecutionPackage(Path dir, String name, Map<String, String> files,
         return new ExecutionPackage(dir, name, files, fingerprint(dir, files), entry, generator(m), python, dependencies, pkgVersion);
     }
 
-    /** Nome de distribuicao normalizado (PEP 503): comparacao de dependencias sem diferenca de caixa, "_" ou ".". */
+    /**
+     * Nome de distribuicao normalizado (PEP 503): sem caixa, e cada sequencia de "-", "_" e "." vira um "-" (AMBIENTE-PYTHON-002,
+     * L4: antes cada separador virava um "-", e "foo__bar" e "foo-bar" eram nomes diferentes). Igual a da Platform.
+     */
     public static String normalized(String name) {
+        return name.toLowerCase(java.util.Locale.ROOT).replaceAll("[-_.]+", "-");
+    }
+
+    /**
+     * A normalizacao de antes da AMBIENTE-PYTHON-002, mantida SO na identidade de conteudo ({@code Packager.contentIdentity}),
+     * para a identidade de um pacote ja gerado nao mudar com a correcao.
+     */
+    static String legacyNormalized(String name) {
         return name.toLowerCase(java.util.Locale.ROOT).replace('_', '-').replace('.', '-');
     }
 

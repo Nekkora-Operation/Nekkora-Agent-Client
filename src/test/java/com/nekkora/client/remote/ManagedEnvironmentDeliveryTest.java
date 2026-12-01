@@ -271,6 +271,8 @@ class ManagedEnvironmentDeliveryTest {
         gw.queue();
         m.pull();
         until(m, () -> "RUNNING".equals(gw.attemptState));
+        // AMBIENTE-PYTHON-002 (L8): terminado o preparo, com o executor parado, vem a manutencao (poda do cache e sobras)
+        until(m, () -> work.idles.get() > 0);
         // o diario estava em ENV_PREPARING (com o lock) ANTES de o ambiente ser criado
         assertEquals(1, work.journalAtPrepare.size());
         assertTrue(work.journalAtPrepare.get(0).contains("\"fase\":\"ENV_PREPARING\""), work.journalAtPrepare.get(0));
@@ -365,6 +367,7 @@ class ManagedEnvironmentDeliveryTest {
         m.pull();
         until(m, () -> !work.prepares.isEmpty());
         assertTrue(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - t0) < 15, "a consulta nao espera o preparo");
+        assertEquals(0, work.idles.get(), "com o preparo em andamento a manutencao (poda do cache) nao roda");
         // com o preparo segurado: presenca e consulta respondem ja, varias vezes
         long beats = gw.count("/agent/api/v1/heartbeat");
         for (int i = 0; i < 3; i++) {
@@ -394,6 +397,7 @@ class ManagedEnvironmentDeliveryTest {
         assertTrue(work.jobs.isEmpty());
         assertTrue(gw.environmentReports.get(0).contains("\"outcome\":\"INTERRUPTED\""));
         assertFalse(Files.exists(dir.resolve(AttemptJournal.FILE)));
+        until(m, () -> work.idles.get() > 0);
     }
 
     @Test

@@ -20,7 +20,8 @@ uma instalação de Python daqui, recebe exatamente a lista de pacotes aceita na
 
 O `ArchitectureTest` prova o estreitamento: os argumentos de instalação (`-m`, `pip`, `install`, `venv`, `ensurepip`, `--target`,
 `uv`, `virtualenv`, `conda`, `poetry`) só aparecem em `env`; `pack`, `run` e `nav` continuam proibidas, e todas as outras também.
-Em `env`, todo processo nasce em `EnvCommand`, com `-I` como primeiro argumento (seguido de `-X utf8`, para a saída chegar em UTF-8), e todo `pip install` leva `--isolated --no-input`.
+Em `env`, todo processo nasce em `EnvCommand`, com `-I` como primeiro argumento (seguido de `-X utf8`, para a saída chegar em UTF-8), e todo `pip install` leva `--isolated --no-input`. O ambiente de todo processo de `env` sai de `EnvCommand.environment`, que
+também põe `PIP_CONFIG_FILE=nul` (AMBIENTE-PYTHON-002; o teste confere).
 
 ## Capacidade
 
@@ -48,16 +49,23 @@ gerenciado (uma tarefa por vez); a resposta vai na consulta seguinte (`POST /rem
 | Resultado | Fase | Quando |
 |---|---|---|
 | RESOLVED | — | o lock passou na conferência |
-| INCOMPATIBLE | `NO_COMPATIBLE_WHEEL` (com o item) | "No matching distribution found" (por exemplo, só há sdist) |
-| INCOMPATIBLE | `NOT_FOUND` (com o item) | o índice respondeu 404 para o projeto |
-| INCOMPATIBLE | `RESOLUTION_CONFLICT` | `ResolutionImpossible` / dependências em conflito |
-| NOT_RESOLVED | `INDEX_UNREACHABLE` | erro de conexão com o índice (decidido antes de "não achou", porque sem rede o pip também diz que não achou) |
+| INCOMPATIBLE | `NOT_FOUND` (com o item) | **projeto** inexistente: a página do projeto deu 404; ou **versão** inexistente: a página veio e nenhum arquivo é da versão pedida (o resumo diz qual dos dois e lista até 10 versões oferecidas) |
+| INCOMPATIBLE | `NO_COMPATIBLE_WHEEL` (com o item) | a versão existe, mas todos os arquivos dela foram recusados: tags do wheel de outro Python/sistema, só código-fonte (sdist) com `--only-binary`, ou `Requires-Python` de outra versão (o resumo diz o motivo) |
+| INCOMPATIBLE | `RESOLUTION_CONFLICT` | `ResolutionImpossible` / dependências em conflito, sem a evidência acima |
+| NOT_RESOLVED | `INDEX_UNREACHABLE` | erro de conexão com o índice **e** a página do projeto que falhou não veio (um aviso de nova tentativa seguido da página não é rede) |
 | NOT_RESOLVED | `PIP_UNAVAILABLE` | sem pip, ou pip anterior a 22.2 |
 | NOT_RESOLVED | `TIMEOUT` | 8 minutos |
-| NOT_RESOLVED | `OTHER` | qualquer outra coisa (inclui lock fora do contrato) |
+| NOT_RESOLVED | `OTHER` | qualquer outra coisa (inclui lock fora do contrato); "No matching distribution" **sem** a evidência do `-vv` vira `OTHER` com o item e a frase "Não foi possível determinar por que …" |
 
-O `-vv` só serve para distinguir `NOT_FOUND` (a linha do 404 é de depuração no pip); a saída fica num arquivo da pasta temporária
-e não vai à Platform: só o resumo (até 500 caracteres, sem segredos).
+**Evidência usada (AMBIENTE-PYTHON-002, conferida no pip 25.0.1 contra um índice local e contra o pypi.org):** as linhas de
+depuração do `-vv` `Could not fetch URL <página>: 404`, `Fetched page <página> as …`, `Found link <arquivo> (from …), version: X`,
+`Skipping link: none of the wheel's tags (…) are compatible …: <arquivo>`, `Skipping link: No sources permitted for <projeto>:
+<arquivo>` e `Link requires a different Python (… not in: '…'): <arquivo>`. Projeto e versão de cada arquivo saem do NOME do arquivo
+(wheel ou sdist); nomes comparados pela PEP 503 e versões numa forma aproximada da PEP 440 (`1.0` = `1.0.0`). A linha
+`(from versions: …)` sozinha não basta: com `--only-binary` ela só lista versões com arquivo aceito. A saída fica num arquivo da
+pasta temporária e não vai à Platform: só o resumo (até 500 caracteres, sem segredos). Na INSTALAÇÃO do lock (sem `-vv`), "No
+matching distribution" continua `NO_COMPATIBLE_WHEEL`, dito como "o índice não ofereceu o arquivo do lock; a causa exata não pôde
+ser determinada".
 
 ## Preparo de uma tentativa MANAGED
 
@@ -156,8 +164,14 @@ O pip só guarda no cache respostas HTTPS (o PyPI); um índice de laboratório e
 
 - Índice: `https://pypi.org/simple`. A propriedade de laboratório `nekkora.client.managedIndexUrl` só vale quando a `apiOrigin` do
   aplicativo é `localhost` ou `127.0.0.1`, e só com um endereço `http(s)` sem credencial; em qualquer outro caso é ignorada.
-- O processo do pip recebe só as variáveis da lista reduzida da execução (nenhuma `PIP_*`, nenhum `*_PROXY`, nada de `PYTHONPATH`)
-  e roda com `--isolated` (sem configuração pessoal).
+- O processo do pip recebe só as variáveis da lista reduzida da execução (nenhuma `PIP_*` do sistema, nenhum `*_PROXY`, nada de
+  `PYTHONPATH`) e roda com `--isolated` (sem configuração pessoal).
+- **Nenhum arquivo de configuração do pip (AMBIENTE-PYTHON-002):** o `--isolated` ainda deixa o pip ler a configuração global
+  (`C:\ProgramData\pip\pip.ini`) e a do prefixo do Python; um `extra-index-url` ou `find-links` ali somaria uma fonte não
+  autorizada. Todo processo de `env` roda com `PIP_CONFIG_FILE=nul`, que faz o pip pular todos os arquivos (a variável é lida do
+  ambiente mesmo em modo isolado). Prova: `env.PipConfigIsolationTest` (um `pip.ini` com outro índice e outra pasta de links no
+  prefixo de um venv temporário do teste; sem a proteção o desvio é consultado, com ela nunca). Nada é escrito em `C:\ProgramData`
+  nem no Python do computador.
 - **Proxy:** este aplicativo não tem configuração de proxy; o pip vai direto ao índice. Uma configuração de proxy do Client, se um
   dia existir, é o único lugar de onde ela poderá vir.
 
@@ -173,7 +187,12 @@ Em "Execução remota" → "Detalhes técnicos" → **Ambientes gerenciados**: o
   nasce no lançamento). Se o aplicativo cair (não fechar), o `venv`/`pip` em andamento é encerrado quando o aplicativo reabre: cada
   processo deixa uma marca (`<nome>.processo`, PID e instante de início) na pasta de trabalho, e só um processo com o MESMO PID e o
   MESMO instante de início é encerrado (PID reaproveitado não confere). Só Java, sem função nova do sistema.
-- `NOT_FOUND` depende da linha de 404 do pip em `-vv`; um índice que responda de outro jeito aparece como `NO_COMPATIBLE_WHEEL`.
+- A distinção projeto/versão/arquivo incompatível depende das linhas de depuração do `-vv` do pip (conferidas no 25.0.1). Se uma
+  versão futura do pip mudar essas linhas, o resultado cai em `OTHER` ("causa não determinada"), nunca num motivo inventado. Um
+  índice que não responda 404 para projeto inexistente (responde 200 vazio) aparece como "o índice tem o projeto, mas não oferece
+  nenhum arquivo dele".
+- A versão é comparada numa forma aproximada da PEP 440 (zeros finais e separadores do sufixo); formas raras (épocas `1!`, `+local`
+  com caixa diferente) podem não casar e aparecer como "versão inexistente", sempre com a lista das versões oferecidas.
 
 ## Testes
 
@@ -181,8 +200,10 @@ Em "Execução remota" → "Detalhes técnicos" → **Ambientes gerenciados**: o
 |---|---|
 | Resolução com dependência indireta, sem wheel, não encontrado, conflito, índice fora do ar; preparo de ponta a ponta com conferência e Playwright (falso, do índice de teste); SHA-256 diferente; cancelamento encerra o pip; cache (limite 0 e poda até 80%); varredura sem seguir junção | `env.ManagedEnvironmentsTest` (Python real; índice local em 127.0.0.1, sem internet) |
 | Resolve, prepara e executa a automação no ambiente (importa um pacote que só existe nele; `sys.prefix` é o do ambiente); interpretador fora do ambiente da tentativa recusado; varredura; limite do cache | `ManagedEnvironmentWorkTest` (Python real) |
-| Capacidade só depois da presença; corpo de antes inalterado; PREPARED igual; ordem do preparo (ENV_PREPARING antes de criar, etapas, READY antes de STARTING, lançamento só com STARTING no diário); falha (relatório antes da recusa); reinício em ENV_PREPARING; presença e consulta seguem com o preparo parado; renovação a cada 30 s; cancelamento; resolução e ENVIRONMENT_GONE; aplicativo sem suporte | `remote.ManagedEnvironmentDeliveryTest` |
-| Classificação das falhas do pip e remoção de segredos | `env.PipTextTest` |
+| Capacidade só depois da presença; corpo de antes inalterado; PREPARED igual; ordem do preparo (ENV_PREPARING antes de criar, etapas, READY antes de STARTING, lançamento só com STARTING no diário); falha (relatório antes da recusa); reinício em ENV_PREPARING; presença e consulta seguem com o preparo parado; renovação a cada 30 s; cancelamento; resolução e ENVIRONMENT_GONE; aplicativo sem suporte; manutenção (poda) depois da resolução e do preparo, nunca durante | `remote.ManagedEnvironmentDeliveryTest` |
+| Classificação das falhas do pip (com saídas REAIS do pip 25.0.1 em `src/test/resources/.../pip-vv`: índice local e pypi.org) e remoção de segredos | `env.PipTextTest` |
+| Nenhum arquivo de configuração do pip: ambiente do processo e prova com um `pip.ini` de desvio | `env.PipConfigIsolationTest` (a prova exige `NEKKORA_TEST_PYTHON`; evidência opcional em `NEKKORA_EVIDENCIA_L5`) |
+| Poda com a forma do cache do pip (`http-v2` e `wheels`), mais antigos primeiro, para no alvo, nada fora do cache, junção não seguida | `env.ManagedCachePruneTest` |
 | Índice de laboratório só com a API em localhost/127.0.0.1; remoção sem seguir junção | `env.ManagedIndexTest` |
 | Estreitamento: venv e pip só em `env` | `ArchitectureTest.soACamadaEnvCriaAmbienteEChamaOPip` |
 | Tela: uso, limite inválido recusado, limite gravado, "Limpar cache" desabilitado durante uma resolução e funcionando parado | `ui.ManagedCacheDesktopTest` (`-Pdesktop`) |
