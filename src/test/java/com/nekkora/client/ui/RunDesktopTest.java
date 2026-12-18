@@ -588,7 +588,7 @@ class RunDesktopTest {
         runner.startManaged(Runner.ManagedJob.of(a.id(), fin.id(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), zip.toString(), sha, impressao,
                 List.of(), "computador:" + Path.of(PYTHON).toRealPath(), dir.toString()));
         await("em andamento", () -> runner.running().isPresent());
-        assertTrue(runner.runningRemote());
+        assertTrue(runner.runningManaged());
 
         // trocar de ambiente e terminar sessao: bloqueados, com o texto da execucao da Platform
         edt(() -> v.workspaceBox().setSelectedItem(fis));
@@ -609,7 +609,7 @@ class RunDesktopTest {
         assertEquals(List.of(NavText.EXIT_TITLE + " | " + NavText.EXIT_WHILE_REMOTE), exitQuestions);
         assertFalse(exitQuestions.get(0).contains("execução local"));
         assertEquals(0, closes.get());
-        assertTrue(runner.runningRemote(), "sem confirmacao, a execucao nao e tocada");
+        assertTrue(runner.runningManaged(), "sem confirmacao, a execucao nao e tocada");
         // confirmando: o aplicativo encerra e o encerramento a cancela
         confirmExit = true;
         edt(window::requestExit);

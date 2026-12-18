@@ -83,13 +83,13 @@ class RemoteWorkTest {
      */
     @Test
     void aExecucaoGerenciadaEmAndamentoEDitaRemotaEOFechamentoACancela() throws Exception {
-        assertFalse(runner.runningRemote());
+        assertFalse(runner.runningManaged());
         String run = work.start(job(SLOW, List.of()));
         assertTrue(runner.running().isPresent());
-        assertTrue(runner.runningRemote());
+        assertTrue(runner.runningManaged());
         runner.close();
         assertEquals("CANCELLED", waitEnd(run).state());
-        assertFalse(runner.runningRemote());
+        assertFalse(runner.runningManaged());
     }
 
     private String pythonId() {

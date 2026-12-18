@@ -356,7 +356,7 @@ public final class ClientWindow extends JFrame {
      */
     private boolean blockedByRun(String local, String remote) {
         if (runner != null && runner.running().isPresent()) {
-            guard.blocked(runner.runningRemote() ? remote : local);
+            guard.blocked(runner.runningManaged() ? remote : local);
             return true;
         }
         return false;
@@ -375,7 +375,7 @@ public final class ClientWindow extends JFrame {
      */
     void requestExit() {
         if (runner != null && runner.running().isPresent()
-                && !guard.confirmExit(NavText.EXIT_TITLE, runner.runningRemote() ? NavText.EXIT_WHILE_REMOTE : NavText.EXIT_WHILE_RUNNING)) {
+                && !guard.confirmExit(NavText.EXIT_TITLE, runner.runningManaged() ? NavText.EXIT_WHILE_REMOTE : NavText.EXIT_WHILE_RUNNING)) {
             return;
         }
         onClose.run();
