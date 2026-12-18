@@ -1244,6 +1244,57 @@ class RemoteDeliveryTest {
         assertFalse(Files.exists(journal()));
     }
 
+    /**
+     * AGENT-CLIENT-001: a pessoa fecha o aplicativo e confirma "Encerrar execucao e sair" com uma tentativa EM EXECUCAO. Quem
+     * executa ja a cancelou (o encerramento do motor); o fechamento informa o desfecho a Platform AGORA - antes ela continuava
+     * "em andamento" ate a proxima abertura. Nada e executado de novo, nem agora nem na proxima abertura.
+     */
+    @Test
+    void fecharComATentativaEmExecucaoInformaOCanceladoJaENaoExecutaDeNovo() throws Exception {
+        RemoteMachine m = enabled(true);
+        gw.queue();
+        m.pull();
+        assertEquals("RUNNING", gw.attemptState);
+        work.ends("CANCELLED", null);
+        m.reportClosing(java.time.Duration.ofSeconds(10));
+        m.close();
+        assertEquals("CANCELLED", gw.attemptState, "informada no fechamento, sem esperar a proxima abertura");
+        assertFalse(Files.exists(journal()));
+        RemoteMachine again = machine(true);
+        again.pull();
+        assertEquals(1, work.jobs.size(), "nada e executado de novo");
+        assertEquals("CANCELLED", gw.attemptState);
+    }
+
+    /** AGENT-CLIENT-001: sem rede no fechamento, o desfecho fica no diario e a proxima abertura o informa; nada e executado de novo. */
+    @Test
+    void fecharSemRedeDeixaODesfechoNoDiarioEAProximaAberturaInforma() throws Exception {
+        RemoteMachine m = enabled(true);
+        gw.queue();
+        m.pull();
+        work.ends("CANCELLED", null);
+        gw.failStates = 1;
+        m.reportClosing(java.time.Duration.ofSeconds(10));
+        m.close();
+        assertEquals("RUNNING", gw.attemptState, "a Platform nao recebeu");
+        assertTrue(journalText().contains("CANCELLED"), "o desfecho ficou gravado no diario");
+        RemoteMachine again = machine(true);
+        again.pull();
+        assertEquals("CANCELLED", gw.attemptState);
+        assertEquals(1, work.jobs.size());
+        assertFalse(Files.exists(journal()));
+    }
+
+    /** AGENT-CLIENT-001: sem tentativa no diario, fechar nao fala com a Platform (nem pergunta por trabalho). */
+    @Test
+    void fecharSemTentativaNaoFalaComAPlatform() throws Exception {
+        RemoteMachine m = enabled(true);
+        int before = gw.calls.size();
+        m.reportClosing(java.time.Duration.ofSeconds(5));
+        m.close();
+        assertEquals(before, gw.calls.size());
+    }
+
     @Test
     void pacoteQueNaoConfereOuQueAPlatformNaoTemERecusadoSemExecutar() throws Exception {
         RemoteMachine m = enabled(true);

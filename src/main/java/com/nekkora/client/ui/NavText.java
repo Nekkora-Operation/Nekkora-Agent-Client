@@ -283,6 +283,17 @@ public final class NavText {
     public static final String EXIT_TITLE = "Sair do Nekkora Agent?";
     public static final String EXIT_WHILE_RUNNING = "Há uma execução local em andamento. Sair encerra o processo dela (e os que ele abriu) e a registra como "
             + "cancelada; o que já foi feito no sistema não é desfeito.";
+    // AGENT-CLIENT-001: a execucao em andamento foi SOLICITADA PELA PLATFORM (execucao remota), nao iniciada aqui. As salvaguardas
+    // sao as mesmas; so o texto diz o que e de fato (antes dizia "execucao local") e quem pode cancela-la
+    public static final String RUN_BUSY_REMOTE = "Este computador está executando uma automação solicitada pela Platform. Aguarde o fim dela antes de "
+            + "iniciar uma execução local.";
+    public static final String RUNNING_BLOCKS_CONTEXT_REMOTE = "Este computador está executando uma automação solicitada pela Platform. Aguarde o fim "
+            + "dela (quem a solicitou pode cancelá-la na Platform) antes de trocar de organização ou de ambiente.";
+    public static final String RUNNING_BLOCKS_SIGN_OUT_REMOTE = "Este computador está executando uma automação solicitada pela Platform. Aguarde o "
+            + "fim dela (quem a solicitou pode cancelá-la na Platform) antes de terminar a sessão.";
+    public static final String EXIT_WHILE_REMOTE = "Este computador está executando uma automação solicitada pela Platform. Sair encerra o processo "
+            + "dela (e os que ele abriu) e informa à Platform que ela foi cancelada; o que já foi feito no sistema não é desfeito. Ela não é "
+            + "executada de novo sozinha.";
     public static final String EXIT_STAY = "Voltar";
     public static final String EXIT_CONFIRM = "Encerrar execução e sair";
 

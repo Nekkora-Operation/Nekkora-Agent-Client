@@ -976,6 +976,11 @@ public final class Runner implements AutoCloseable {
         return controller.running().map(this::status);
     }
 
+    /** AGENT-CLIENT-001: a execucao em andamento, se houver, foi solicitada pela Platform (gerenciada), e nao iniciada aqui? */
+    public boolean runningRemote() {
+        return controller.running().filter(s -> controller.managed(s.record().id())).isPresent();
+    }
+
     /** A execucao ativa ou a ultima desta sessao do aplicativo. */
     public Optional<Status> current() {
         return controller.current().filter(s -> !controller.managed(s.record().id())).map(this::status);
