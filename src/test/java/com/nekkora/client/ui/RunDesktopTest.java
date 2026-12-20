@@ -566,6 +566,59 @@ class RunDesktopTest {
     }
 
     /**
+     * AGENT-CLIENT-001: a execucao em andamento foi SOLICITADA PELA PLATFORM (gerenciada). As salvaguardas sao as mesmas da local,
+     * mas o texto diz o que ela e: "solicitada pela Platform", nao "execucao local"; e iniciar uma local e recusado sem abrir a
+     * tela da execucao local. Sair confirmando encerra (e o fechamento a deixa cancelada).
+     */
+    @Test
+    void comExecucaoDaPlatformEmAndamentoOsAvisosDizemQueEDaPlatform() throws Exception {
+        assumeTrue(PYTHON != null && !PYTHON.isBlank(), SKIP);
+        ContextView v = window.contextView();
+        enter(a, fin);
+        importar("local", "print('oi')\n", List.of());
+        answer();
+        runner.enableManaged(tmp.resolve("dados").resolve("remota"));
+        String chave = java.util.UUID.randomUUID().toString();
+        Path dir = Files.createDirectories(runner.managedDir(chave).orElseThrow());
+        Path built = PackFixtures.packageZip(Files.createDirectories(tmp.resolve("gerado")), "robo-da-platform", Map.of("main.py", LENTO), "main.py",
+                List.of());
+        Path zip = Files.copy(built, dir.resolve("pacote.zip"));
+        String sha = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(zip)));
+        String impressao = new Workshop(tmp.resolve("conferencia")).inspectLocal(built.toString()).fingerprint().replace("sha256:", "");
+        runner.startManaged(Runner.ManagedJob.of(a.id(), fin.id(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), zip.toString(), sha, impressao,
+                List.of(), "computador:" + Path.of(PYTHON).toRealPath(), dir.toString()));
+        await("em andamento", () -> runner.running().isPresent());
+        assertTrue(runner.runningManaged());
+
+        // trocar de ambiente e terminar sessao: bloqueados, com o texto da execucao da Platform
+        edt(() -> v.workspaceBox().setSelectedItem(fis));
+        answer();
+        assertEquals(List.of(NavText.RUNNING_BLOCKS_CONTEXT_REMOTE), blocked);
+        edt(window::requestSignOut);
+        assertEquals(NavText.RUNNING_BLOCKS_SIGN_OUT_REMOTE, blocked.get(1));
+        assertEquals(Phase.SIGNED_IN, flow.state().phase());
+        // iniciar uma local: recusado com o aviso da Platform; a tela da execucao local nao abre
+        JButton executar = row("local").actions().get(0);
+        edt(() -> executar.doClick(0));
+        answer();
+        assertEquals(NavText.RUN_BUSY_REMOTE, read(v::noticeText));
+        assertTrue(read(() -> window.actions().runForm()) == null || !read(() -> window.actions().runForm().isShowing()));
+        // sair: pergunta com o texto da Platform; sem confirmar, nada muda
+        confirmExit = false;
+        edt(window::requestExit);
+        assertEquals(List.of(NavText.EXIT_TITLE + " | " + NavText.EXIT_WHILE_REMOTE), exitQuestions);
+        assertFalse(exitQuestions.get(0).contains("execução local"));
+        assertEquals(0, closes.get());
+        assertTrue(runner.runningManaged(), "sem confirmacao, a execucao nao e tocada");
+        // confirmando: o aplicativo encerra e o encerramento a cancela
+        confirmExit = true;
+        edt(window::requestExit);
+        assertEquals(1, closes.get());
+        runner.close();
+        assertFalse(runner.running().isPresent());
+    }
+
+    /**
      * AGENT-CLIENT-NAVEGACAO-002 T01: atualizar com uma execucao em andamento nao inicia, interrompe, reatribui nem
      * modifica a execucao - nem quando a atualizacao descobre que o ambiente saiu do alcance da pessoa.
      */

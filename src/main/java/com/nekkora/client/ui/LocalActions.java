@@ -1052,6 +1052,11 @@ final class LocalActions implements ContextView.Actions {
             return;
         }
         if (runner.running().isPresent()) {
+            if (runner.runningManaged()) {
+                // AGENT-CLIENT-001: a execucao em andamento e a solicitada pela Platform; a tela da execucao local nao e dela
+                host.notice(NavText.RUN_BUSY_REMOTE, false);
+                return;
+            }
             host.notice(NavText.RUN_BUSY, false);
             if (runDialog != null && !runDialog.isVisible()) {
                 runDialog.setVisible(true);

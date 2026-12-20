@@ -140,7 +140,7 @@ public final class ClientWindow extends JFrame {
             }
         }, this::refresh, build);
         contextView = new ContextView(() -> {
-            if (navigation != null && !blockedByRun(NavText.RUNNING_BLOCKS_CONTEXT)) {
+            if (navigation != null && !blockedByRun(NavText.RUNNING_BLOCKS_CONTEXT, NavText.RUNNING_BLOCKS_CONTEXT_REMOTE)) {
                 navigation.back();
             }
         }, this::chooseWorkspace, () -> {
@@ -343,17 +343,20 @@ public final class ClientWindow extends JFrame {
         }
         Navigation.Context now = navigation.state().context();
         boolean same = now != null && w != null && now.workspace().id().equals(w.id());
-        if (!same && blockedByRun(NavText.RUNNING_BLOCKS_CONTEXT)) {
+        if (!same && blockedByRun(NavText.RUNNING_BLOCKS_CONTEXT, NavText.RUNNING_BLOCKS_CONTEXT_REMOTE)) {
             contextView.show(navigation.state());
             return;
         }
         navigation.selectWorkspace(w);
     }
 
-    /** Ha execucao local em andamento? Entao a operacao e BLOQUEADA, com a explicacao, e nada muda. */
-    private boolean blockedByRun(String text) {
+    /**
+     * Ha execucao em andamento neste computador? Entao a operacao e BLOQUEADA, com a explicacao, e nada muda. AGENT-CLIENT-001: a
+     * explicacao diz se a execucao foi iniciada aqui ({@code local}) ou solicitada pela Platform ({@code remote}).
+     */
+    private boolean blockedByRun(String local, String remote) {
         if (runner != null && runner.running().isPresent()) {
-            guard.blocked(text);
+            guard.blocked(runner.runningManaged() ? remote : local);
             return true;
         }
         return false;
@@ -361,7 +364,7 @@ public final class ClientWindow extends JFrame {
 
     /** "Terminar sessao": bloqueado enquanto uma execucao local estiver em andamento. */
     void requestSignOut() {
-        if (!blockedByRun(NavText.RUNNING_BLOCKS_SIGN_OUT)) {
+        if (!blockedByRun(NavText.RUNNING_BLOCKS_SIGN_OUT, NavText.RUNNING_BLOCKS_SIGN_OUT_REMOTE)) {
             flow.signOut();
         }
     }
@@ -371,7 +374,8 @@ public final class ClientWindow extends JFrame {
      * (registrada como cancelada pelo encerramento) e o aplicativo sai. Sem confirmacao, nada muda.
      */
     void requestExit() {
-        if (runner != null && runner.running().isPresent() && !guard.confirmExit(NavText.EXIT_TITLE, NavText.EXIT_WHILE_RUNNING)) {
+        if (runner != null && runner.running().isPresent()
+                && !guard.confirmExit(NavText.EXIT_TITLE, runner.runningManaged() ? NavText.EXIT_WHILE_REMOTE : NavText.EXIT_WHILE_RUNNING)) {
             return;
         }
         onClose.run();

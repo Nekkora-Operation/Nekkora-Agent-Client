@@ -77,6 +77,21 @@ class RemoteWorkTest {
         }
     }
 
+    /**
+     * AGENT-CLIENT-001: o que as salvaguardas da janela consultam - a execucao em andamento e a solicitada pela Platform - e o
+     * fechamento do aplicativo a deixa CANCELADA (e o desfecho que o fechamento informa a Platform).
+     */
+    @Test
+    void aExecucaoGerenciadaEmAndamentoEDitaRemotaEOFechamentoACancela() throws Exception {
+        assertFalse(runner.runningManaged());
+        String run = work.start(job(SLOW, List.of()));
+        assertTrue(runner.running().isPresent());
+        assertTrue(runner.runningManaged());
+        runner.close();
+        assertEquals("CANCELLED", waitEnd(run).state());
+        assertFalse(runner.runningManaged());
+    }
+
     private String pythonId() {
         return "computador:" + python.toString().toLowerCase(Locale.ROOT);
     }

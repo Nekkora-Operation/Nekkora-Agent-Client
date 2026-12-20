@@ -82,6 +82,9 @@ public final class ClientMain {
                 // fechar: a execucao local em andamento (a pessoa ja confirmou) e encerrada e registrada como cancelada;
                 // a tentativa em curso e cancelada e a sessao encerrada na Platform; nada fica para a proxima abertura
                 runner.close();
+                // AGENT-CLIENT-001: a tentativa remota que estava em execucao tem o desfecho (cancelada) informado a Platform ja,
+                // com prazo curto; sem rede ou sem tempo, fica no diario e a proxima abertura informa
+                remote.reportClosing(java.time.Duration.ofSeconds(8));
                 // fechar o aplicativo NAO desabilita a maquina: so a presenca para
                 remote.close();
                 flow.close();

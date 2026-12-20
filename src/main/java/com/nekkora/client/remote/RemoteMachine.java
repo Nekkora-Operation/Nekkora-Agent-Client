@@ -2586,6 +2586,50 @@ public final class RemoteMachine implements AutoCloseable {
         }
     }
 
+    /**
+     * AGENT-CLIENT-001 - o aplicativo esta FECHANDO e quem executa ja encerrou a execucao em andamento (a pessoa confirmou
+     * "Encerrar execucao e sair"; o {@code Runner} registrou o cancelamento). Informa o desfecho dessa tentativa a Platform AGORA,
+     * pelo mesmo caminho da consulta, com prazo curto. Antes, a Platform continuava mostrando a execucao "em andamento" ate a
+     * proxima abertura do aplicativo, ou ate o prazo de comunicacao perdida.
+     *
+     * <p>Primeiro para a presenca e a consulta periodicas: fechando, este computador nao pede nem recebe trabalho novo. So age com
+     * uma tentativa no diario que ja estava EM EXECUCAO (ou com o desfecho decidido e ainda nao informado): o que estava sendo
+     * preparado continua com o caminho de sempre (informado na proxima abertura). O que nao der tempo - ou falhar por rede - fica
+     * no diario e e informado na proxima abertura, como antes. Nada e executado de novo. Nunca lanca.
+     */
+    public void reportClosing(java.time.Duration limit) {
+        synchronized (this) {
+            if (beats != null) {
+                beats.shutdownNow();
+                beats = null;
+            }
+        }
+        Thread t = new Thread(() -> {
+            try {
+                synchronized (operation) {
+                    MachineVault.Link current = usable();
+                    if (current == null || work == null) {
+                        return;
+                    }
+                    AttemptJournal.Entry pending = known(current, journal.load(current.agentId()).orElse(null));
+                    if (pending == null || (pending.report() == null && pending.phase() != AttemptJournal.Phase.RUNNING)) {
+                        return;
+                    }
+                    deliver(current, pending);
+                }
+            } catch (Refused | RuntimeException | LinkageError x) {
+                // fica no diario: a proxima abertura informa
+            }
+        }, "remota-fechando");
+        t.setDaemon(true);
+        t.start();
+        try {
+            t.join(Math.max(0, limit.toMillis()));
+        } catch (InterruptedException x) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
 
     private synchronized MachineVault.Link usable() {
         return ended ? null : link;
