@@ -47,6 +47,15 @@ final class RemoteText {
     }
 
     /** T06 - o que este computador está fazendo agora, e de quem é a execução. */
+    /**
+     * Orientacao da ocupacao incerta, a mesma na Platform. Sair da conta do Windows ou reiniciar PODE permitir a confirmacao: so ha
+     * liberacao com evidencia suficiente (ProcessTree), e sem a marca da sessao gravada no lancamento a duvida continua. Nao ha
+     * liberacao manual. A recuperacao por saida da conta ou reinicio ainda nao foi homologada em condicao real.
+     */
+    static final String UNCERTAIN_GUIDANCE = "Não foi possível confirmar que a execução terminou. A máquina permanece indisponível para novas "
+            + "execuções. Sair da conta do Windows ou reiniciar este computador e abrir o aplicativo novamente pode permitir uma nova "
+            + "confirmação. Se a situação persistir, entre em contato com o suporte.";
+
     static String activity(com.nekkora.client.remote.RemoteMachine.Activity a) {
         return switch (a) {
             case IDLE -> "Nenhuma execução em andamento neste computador.";
@@ -59,15 +68,12 @@ final class RemoteText {
                     + "enviados à Platform.";
             case REMOTE_FINISHING -> "Finalizando: o processo principal da execução solicitada pela Platform terminou, mas há processos da automação ainda "
                     + "ativos neste computador. Ele continua ocupado, e a limpeza espera, até eles terminarem.";
-            case REMOTE_UNCERTAIN -> "Ocupação incerta: uma execução solicitada pela Platform terminou e este computador não consegue confirmar se restou "
-                    + "algum processo dela. A Platform não envia novos trabalhos até haver confirmação. Sair da conta do Windows ou reiniciar o "
-                    + "computador encerra essa dúvida; o resultado da automação não muda.";
+            case REMOTE_UNCERTAIN -> "Ocupação incerta: uma execução solicitada pela Platform. " + UNCERTAIN_GUIDANCE + " O resultado da automação não muda.";
             case LOCAL_FINISHING -> "Finalizando: o processo principal de uma execução iniciada neste computador (botão Executar) terminou, mas há "
                     + "processos dela ainda ativos. Ela é local: nada dela é enviado à Platform. Enquanto eles não terminarem, este computador não "
                     + "inicia outra execução, daqui nem da Platform.";
-            case LOCAL_UNCERTAIN -> "Ocupação incerta: uma execução iniciada neste computador (botão Executar) terminou e não há como confirmar se "
-                    + "restou algum processo dela. Ela é local: nada dela é enviado à Platform. Este computador não inicia outra execução, daqui nem "
-                    + "da Platform, até haver confirmação. Sair da conta do Windows ou reiniciar o computador encerra essa dúvida.";
+            case LOCAL_UNCERTAIN -> "Ocupação incerta: uma execução iniciada neste computador (botão Executar). Ela é local: nada dela é enviado à "
+                    + "Platform. " + UNCERTAIN_GUIDANCE;
         };
     }
 
